@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>提示词管理器</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233b82f6'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h9' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#1b1e23;
+    --panel:#252932;
+    --panel-2:#2e333d;
+    --border:#3a404b;
+    --text:#e8eaee;
+    --muted:#9aa1ad;
+    --accent:#3b82f6;
+    --accent-hover:#2f6fe0;
+    --danger:#dc2626;
+    --radius:10px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  body{background:var(--bg);color:var(--text);min-height:100vh;padding:20px}
+
+  .container{max-width:1040px;margin:0 auto}
+  .top-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+  .top-bar h2{font-size:20px;font-weight:600;letter-spacing:.3px}
+  .top-bar .count{color:var(--muted);font-size:13px;margin-left:8px;font-weight:400}
+
+  button{padding:8px 14px;border:none;border-radius:7px;background:var(--accent);color:#fff;cursor:pointer;font-size:14px;transition:background .15s}
+  button:hover{background:var(--accent-hover)}
+  button.secondary{background:var(--panel-2);color:var(--text)}
+  button.secondary:hover{background:#3a404b}
+  button.danger{background:var(--danger)}
+  button.danger:hover{background:#b91c1c}
+
+  .list-toolbar{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+  .list-toolbar input{flex:1;min-width:180px;background:#111418;border:1px solid var(--border);color:var(--text);padding:8px 12px;border-radius:7px;font-size:14px}
+  .list-toolbar input::placeholder{color:var(--muted)}
+
+  .prompt-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+  .empty-tip{color:var(--muted);text-align:center;padding:60px 0;font-size:14px;grid-column:1/-1}
+
+  .item{position:relative;background:var(--panel);padding:14px;border-radius:var(--radius);cursor:pointer;border:1px solid var(--border);transition:border-color .15s,transform .1s}
+  .item:hover{border-color:var(--accent)}
+  .item.dragging{opacity:.45;border-style:dashed}
+  .item.drag-over{border-color:var(--accent);transform:translateY(2px)}
+  .item-name{font-weight:500;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .item-preview{color:var(--muted);font-size:12px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:36px}
+  .item-foot{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:12px;color:var(--muted)}
+  .item-thumb{width:100%;aspect-ratio:3/4;border-radius:6px;overflow:hidden;background:transparent;flex-shrink:0;display:flex;align-items:center;justify-content:center;position:relative}
+  .item-thumb img{max-width:100%;max-height:100%;object-fit:contain;object-position:center}
+
+  /* 批量管理 */
+  .item-check{position:absolute;top:10px;left:10px;width:20px;height:20px;cursor:pointer;display:none;z-index:2}
+  .batch-mode .item-check{display:block}
+  .batch-mode .item{cursor:default}
+  .batch-mode .item-name{padding-left:26px}
+  .item.checked{border-color:var(--accent);background:#263041}
+  .item-check input{width:100%;height:100%;cursor:pointer;accent-color:var(--accent)}
+
+  /* 右键菜单 */
+  .ctx-menu{position:fixed;left:0;top:0;z-index:200;min-width:168px;padding:5px;background:var(--panel-2);border:1px solid var(--border);border-radius:9px;box-shadow:0 16px 40px rgba(0,0,0,.5);display:none;animation:ctxIn .12s ease-out}
+  .ctx-menu.show{display:block}
+  @keyframes ctxIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+  .ctx-item{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:6px;font-size:13.5px;color:var(--text);cursor:pointer;white-space:nowrap;user-select:none}
+  .ctx-item:hover{background:var(--accent)}
+  .ctx-item .k{color:var(--muted);font-size:11px;margin-left:auto;padding-left:14px}
+  .ctx-item:hover .k{color:rgba(255,255,255,.75)}
+
+  /* 弹窗 */
+  .modal-wrap{position:fixed;inset:0;background:rgba(0,0,0,.62);display:none;align-items:center;justify-content:center;z-index:99;padding:20px}
+  .modal-wrap.show{display:flex}
+  .modal{width:min(960px,100%);height:min(720px,100%);background:var(--bg);border:1px solid var(--border);border-radius:14px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+
+  .modal-header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--border)}
+  .modal-title{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
+  .modal-title .label{color:var(--muted);font-size:13px;flex-shrink:0}
+  .modal input.name-input{flex:1;min-width:120px;background:#111418;border:1px solid var(--border);color:var(--text);padding:8px 10px;border-radius:7px;font-size:15px}
+  .modal-actions{display:flex;gap:6px;flex-shrink:0}
+
+  .modal-body{flex:1;padding:16px;display:flex;gap:16px;overflow:hidden}
+  .text-area-wrap{flex:1.4;display:flex;flex-direction:column;min-width:0}
+  .text-area-wrap .tip{color:var(--muted);font-size:12px;margin-bottom:8px}
+  textarea{flex:1;width:100%;background:#111418;color:var(--text);border:1px solid var(--border);padding:12px;border-radius:8px;font-size:14px;line-height:1.6;resize:none;outline:none}
+  textarea:focus{border-color:var(--accent)}
+
+  .img-wrap{flex:1.6;display:flex;flex-direction:column;gap:10px;min-width:0}
+  .img-wrap .tip{color:var(--muted);font-size:12px}
+  .img-input-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .img-input-row input[type=file]{display:none}
+  .img-preview{flex:1;background:transparent;border:1px solid var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden;min-height:220px;cursor:pointer}
+  .img-preview:hover{border-color:var(--accent)}
+  .img-preview img{max-width:100%;max-height:100%;object-fit:contain;object-position:center}
+  .img-tip{color:var(--muted);font-size:13px;text-align:center;line-height:1.6}
+  .img-tip .sub{font-size:12px;color:#6b7280;margin-top:4px}
+  .img-remove{font-size:13px}
+
+  .modal-footer{padding:12px 16px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:8px;background:var(--panel)}
+  .footer-left{color:var(--muted);font-size:12px;align-self:center}
+  .footer-right{display:flex;gap:8px}
+
+  /* 最小化悬浮条 */
+  .mini-bar{position:fixed;bottom:24px;right:24px;background:var(--accent);color:#fff;padding:10px 16px;border-radius:999px;cursor:pointer;display:none;z-index:100;box-shadow:0 8px 24px rgba(0,0,0,.4);font-size:14px}
+  .mini-bar.show{display:block}
+
+  /* 保存提示 toast */
+  .toast{position:fixed;top:24px;left:50%;transform:translateX(-50%);background:#2f855a;color:#fff;padding:10px 18px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:120}
+  .toast.show{opacity:1}
+
+  /* GitHub 同步设置弹窗 */
+  .settings-modal{width:min(560px,100%);height:auto;max-height:88vh}
+
+  /* 通用确认弹窗 */
+  .confirm-wrap{z-index:120;background:rgba(0,0,0,.68)}
+  .confirm-modal{width:min(420px,100%);height:auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.55);overflow:hidden;animation:cfmIn .16s ease-out}
+  @keyframes cfmIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+  .confirm-head{display:flex;align-items:center;gap:10px;padding:18px 20px 0}
+  .confirm-icon{width:30px;height:30px;border-radius:50%;background:rgba(59,130,246,.16);color:#7aa9f7;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;flex-shrink:0}
+  .confirm-icon.danger{background:rgba(220,38,38,.18);color:#f87171}
+  .confirm-title{font-size:15px;font-weight:600;color:var(--text)}
+  .confirm-body{padding:10px 20px 20px 60px;font-size:13.5px;line-height:1.7;color:var(--muted);white-space:pre-line}
+  .confirm-body b{color:var(--text);font-weight:600}
+  .confirm-foot{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px;background:var(--panel-2);border-top:1px solid var(--border)}
+  .confirm-foot button{min-width:84px;padding:8px 16px;font-size:14px}
+  .confirm-foot button.secondary{background:var(--border);color:var(--text)}
+  .confirm-foot button.secondary:hover{background:#464d59}
+  .confirm-foot button.danger:hover{background:#b91c1c}
+  .confirm-foot button:focus{outline:none;box-shadow:0 0 0 3px rgba(59,130,246,.35)}
+  .confirm-foot button.danger:focus{box-shadow:0 0 0 3px rgba(220,38,38,.38)}
+  .settings-body{flex:1;padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+  .field-row{display:flex;flex-direction:column;gap:6px}
+  .field-row label{color:var(--muted);font-size:13px}
+  .field-row input{background:#111418;border:1px solid var(--border);color:var(--text);padding:9px 11px;border-radius:7px;font-size:14px;outline:none}
+  .field-row input:focus{border-color:var(--accent)}
+  .field-row .hint{color:#6b7280;font-size:12px;line-height:1.5}
+  .check-row{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+  .check-row input{width:16px;height:16px;accent-color:var(--accent)}
+  .settings-status{font-size:13px;color:var(--muted);line-height:1.6}
+  .settings-status.err{color:var(--danger)}
+  .settings-status.ok{color:#2f855a}
+  .settings-footer{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .settings-footer .right{display:flex;gap:8px}
+
+  /* 推送进度条 */
+  .push-area{display:none;flex-direction:column;gap:6px;margin-top:2px}
+  .push-area.show{display:flex}
+  .push-bar-track{height:8px;border-radius:999px;background:#111418;border:1px solid var(--border);overflow:hidden}
+  .push-bar-fill{height:100%;width:0%;border-radius:999px;background:var(--accent);transition:width .18s linear}
+  .push-bar-fill.done{background:#2f855a}
+  .push-bar-fill.fail{background:var(--danger)}
+  .push-bar-text{font-size:12px;color:var(--muted);line-height:1.55;white-space:pre-line}
+  .push-bar-text.ok{color:#2f855a}
+  .push-bar-text.err{color:var(--danger)}
+  button:disabled{opacity:.55;cursor:not-allowed}
+
+  @media (max-width:640px){
+    .modal-body{flex-direction:column}
+    .img-wrap{flex:none;min-height:200px}
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="top-bar">
+    <h2>提示词库<span class="count" id="countLabel"></span></h2>
+    <div style="display:flex;gap:8px;align-items:center">
+      <label id="selectAllWrap" style="display:none;align-items:center;gap:8px;font-size:13px;cursor:pointer">
+        <input type="checkbox" id="selectAll" style="width:16px;height:16px;accent-color:var(--accent)"> 全选
+      </label>
+      <span class="batch-info" id="batchInfo" style="display:none;color:var(--muted);font-size:13px"></span>
+      <button class="danger" id="batchDelBtn" style="display:none">删除所选</button>
+      <button class="secondary" id="batchExitBtn" style="display:none">退出批量</button>
+      <button class="secondary" id="exportBtn">导出备份</button>
+      <button class="secondary" id="importBtn">导入备份</button>
+      <input type="file" id="importFile" accept="application/json,.json" style="display:none">
+      <button class="secondary" id="ghBtn">GitHub 同步</button>
+      <button class="secondary" id="batchBtn">批量管理</button>
+      <button id="addBtn">新增提示词</button>
+    </div>
+  </div>
+  <div class="list-toolbar">
+    <input type="text" id="searchInput" placeholder="搜索名称或内容…">
+  </div>
+  <div class="prompt-list" id="listBox"></div>
+</div>
+
+<!-- 编辑弹窗 -->
+<div class="modal-wrap" id="modalWrap">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">
+        <span class="label">名称</span>
+        <input class="name-input" id="nameInput" placeholder="给这条提示词起个名字">
+      </div>
+      <div class="modal-actions">
+        <button class="secondary" id="minBtn">最小化</button>
+        <button class="secondary" id="closeBtn">关闭</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="text-area-wrap">
+        <div class="tip">提示词内容</div>
+        <textarea id="promptText" placeholder="在这里编辑提示词内容…"></textarea>
+      </div>
+      <div class="img-wrap">
+        <div class="tip">参考图片（可选）</div>
+        <div class="img-input-row">
+          <button class="secondary" type="button" id="pickImgBtn">选择图片</button>
+          <button class="secondary img-remove" type="button" id="removeImgBtn">移除图片</button>
+          <input type="file" id="imgInput" accept="image/*">
+        </div>
+        <div class="img-preview" id="imgPreview" title="双击添加/更换图片">
+          <span class="img-tip">暂无图片<div class="sub">双击此处添加图片</div></span>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <div class="footer-left" id="footerMeta"></div>
+      <div class="footer-right">
+        <button class="secondary" id="copyBtn">复制提示词</button>
+        <button class="danger" id="delBtn">删除本条</button>
+        <button id="saveBtn">保存并返回</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- GitHub 同步设置弹窗 -->
+<div class="modal-wrap" id="ghModalWrap">
+  <div class="modal settings-modal">
+    <div class="modal-header">
+      <div class="modal-title"><span class="label">GitHub 云端同步</span></div>
+      <div class="modal-actions">
+        <button class="secondary" id="ghCloseBtn">关闭</button>
+      </div>
+    </div>
+    <div class="settings-body">
+      <div class="field-row">
+        <label>Personal Access Token（令牌）</label>
+        <input type="password" id="ghToken" placeholder="ghp_xxxxxxxxxxxx">
+        <div class="hint">需对目标仓库有 Contents 读写权限；令牌只保存在本机浏览器，不会随网页上传到第三方。</div>
+      </div>
+      <div class="field-row">
+        <label>仓库所有者（用户名或组织）</label>
+        <input type="text" id="ghOwner" placeholder="例如 octocat">
+      </div>
+      <div class="field-row">
+        <label>仓库名</label>
+        <input type="text" id="ghRepo" placeholder="例如 prompt-backup">
+      </div>
+      <div class="field-row">
+        <label>数据文件路径</label>
+        <input type="text" id="ghPath" placeholder="prompts.json">
+      </div>
+      <div class="field-row">
+        <label>分支</label>
+        <input type="text" id="ghBranch" placeholder="main">
+      </div>
+      <div class="settings-status" id="ghStatus">未连接</div>
+
+      <div class="push-area" id="pushArea">
+        <div class="push-bar-track"><div class="push-bar-fill" id="pushBarFill"></div></div>
+        <div class="push-bar-text" id="pushBarText"></div>
+      </div>
+    </div>
+    <div class="modal-footer settings-footer">
+      <div class="right">
+        <button class="secondary" id="ghPullBtn">从 GitHub 拉取</button>
+        <button id="ghPushBtn">推送到 GitHub</button>
+      </div>
+      <div class="right">
+        <button class="secondary" id="ghSaveBtn">保存设置</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-wrap confirm-wrap" id="confirmWrap">
+  <div class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="confirm-head">
+      <div class="confirm-icon" id="confirmIcon">?</div>
+      <div class="confirm-title" id="confirmTitle">确认操作</div>
+    </div>
+    <div class="confirm-body" id="confirmMsg"></div>
+    <div class="confirm-foot">
+      <button class="secondary" id="confirmCancel">取消</button>
+      <button id="confirmOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="ctx-menu" id="ctxMenu">
+  <div class="ctx-item" data-act="new">新建提示词<span class="k">+</span></div>
+</div>
+
+<div class="mini-bar" id="miniBar">已最小化 · 点击恢复</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const STORAGE_KEY = "promptManagerData_v1";
+const GH_SETTINGS_KEY = "promptManagerGhSettings_v1";
+let data = [];
+try{
+  const raw = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+  // 过滤损坏/非法条目，保证单条异常不拖垮整库
+  data = Array.isArray(raw) ? raw.filter(it => it && typeof it === "object" && it.id != null) : [];
+}catch(e){ data = []; }
+
+let ghSettings = { token:"", owner:"", repo:"", path:"prompts.json", branch:"main" };
+try{
+  const g = JSON.parse(localStorage.getItem(GH_SETTINGS_KEY)) || {};
+  ghSettings = Object.assign(ghSettings, g);
+}catch(e){}
+
+let currentId = null;
+let currentImgBase64 = null;
+let batchMode = false;
+const selectedIds = new Set();
+
+const listBox = document.getElementById("listBox");
+const countLabel = document.getElementById("countLabel");
+const searchInput = document.getElementById("searchInput");
+const modalWrap = document.getElementById("modalWrap");
+const nameInput = document.getElementById("nameInput");
+const promptText = document.getElementById("promptText");
+const imgInput = document.getElementById("imgInput");
+const imgPreview = document.getElementById("imgPreview");
+const pickImgBtn = document.getElementById("pickImgBtn");
+const removeImgBtn = document.getElementById("removeImgBtn");
+const saveBtn = document.getElementById("saveBtn");
+const copyBtn = document.getElementById("copyBtn");
+const delBtn = document.getElementById("delBtn");
+const addBtn = document.getElementById("addBtn");
+const closeBtn = document.getElementById("closeBtn");
+const minBtn = document.getElementById("minBtn");
+const miniBar = document.getElementById("miniBar");
+const footerMeta = document.getElementById("footerMeta");
+const toast = document.getElementById("toast");
+const batchBtn = document.getElementById("batchBtn");
+const selectAll = document.getElementById("selectAll");
+const selectAllWrap = document.getElementById("selectAllWrap");
+const batchInfo = document.getElementById("batchInfo");
+const batchDelBtn = document.getElementById("batchDelBtn");
+const batchExitBtn = document.getElementById("batchExitBtn");
+const exportBtn = document.getElementById("exportBtn");
+const importBtn = document.getElementById("importBtn");
+const importFile = document.getElementById("importFile");
+const ghBtn = document.getElementById("ghBtn");
+const ghModalWrap = document.getElementById("ghModalWrap");
+const ghToken = document.getElementById("ghToken");
+const ghOwner = document.getElementById("ghOwner");
+const ghRepo = document.getElementById("ghRepo");
+const ghPath = document.getElementById("ghPath");
+const ghBranch = document.getElementById("ghBranch");
+const ghStatus = document.getElementById("ghStatus");
+const ghSaveBtn = document.getElementById("ghSaveBtn");
+const ghPullBtn = document.getElementById("ghPullBtn");
+const ghPushBtn = document.getElementById("ghPushBtn");
+const ghCloseBtn = document.getElementById("ghCloseBtn");
+
+function escapeHtml(str){
+  return String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+
+function persist(){
+  try{
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  }catch(e){
+    // 超出本地存储上限：提示用户，避免静默丢数据
+    showToast("本地存储已满，图片过多，请删除部分旧提示词");
+  }
+}
+
+// 压缩图片：限制最长边、转 JPEG，减小 base64 体积
+function compressImage(file, maxSide = 800, quality = 0.75){
+  return new Promise((resolve, reject)=>{
+    const reader = new FileReader();
+    reader.onload = ev=>{
+      const img = new Image();
+      img.onload = ()=>{
+        let w = img.width, h = img.height;
+        const scale = Math.min(1, maxSide / Math.max(w, h));
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+        const canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = reject;
+      img.src = ev.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+function showToast(msg){
+  toast.textContent = msg;
+  toast.classList.add("show");
+  setTimeout(()=> toast.classList.remove("show"), 1200);
+}
+
+/* ===== GitHub 云端同步 ===== */
+function utf8ToB64(str){ return btoa(unescape(encodeURIComponent(str))); }
+function b64ToUtf8(b64){ return decodeURIComponent(escape(atob(b64))); }
+
+function readGhForm(){
+  return {
+    token: ghToken.value.trim() || ghSettings.token,
+    owner: ghOwner.value.trim() || ghSettings.owner,
+    repo: ghRepo.value.trim() || ghSettings.repo,
+    path: ghPath.value.trim() || ghSettings.path || "prompts.json",
+    branch: ghBranch.value.trim() || ghSettings.branch || "main"
+  };
+}
+
+function ghHeaders(cfg){
+  return {
+    "Authorization": `Bearer ${cfg.token}`,
+    "Accept": "application/vnd.github+json",
+    "Content-Type": "application/json"
+  };
+}
+
+function ghUrl(cfg){
+  const seg = cfg.path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+  return `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${seg}`;
+}
+
+function setGhStatus(msg, isErr){
+  ghStatus.textContent = msg;
+  ghStatus.className = "settings-status" + (isErr ? " err" : (msg.includes("成功") || msg.includes("已配置")) ? " ok" : "");
+}
+
+function saveGhSettings(){
+  ghSettings = readGhForm();
+  localStorage.setItem(GH_SETTINGS_KEY, JSON.stringify(ghSettings));
+  setGhStatus(ghSettings.token ? "已配置，可推送/拉取" : "未连接");
+  showToast("设置已保存");
+}
+
+function fillGhForm(){
+  ghToken.value = ghSettings.token || "";
+  ghOwner.value = ghSettings.owner || "";
+  ghRepo.value = ghSettings.repo || "";
+  ghPath.value = ghSettings.path || "prompts.json";
+  ghBranch.value = ghSettings.branch || "main";
+  setGhStatus(ghSettings.token ? "已配置" : "未连接");
+}
+
+// ===== 通用确认弹窗 =====
+const confirmWrap = document.getElementById("confirmWrap");
+const confirmTitleEl = document.getElementById("confirmTitle");
+const confirmMsgEl = document.getElementById("confirmMsg");
+const confirmIconEl = document.getElementById("confirmIcon");
+const confirmOkBtn = document.getElementById("confirmOk");
+const confirmCancelBtn = document.getElementById("confirmCancel");
+let confirmResolver = null;
+
+function askConfirm(opts){
+  opts = opts || {};
+  return new Promise(resolve=>{
+    confirmResolver = resolve;
+    confirmTitleEl.textContent = opts.title || "确认操作";
+    confirmMsgEl.innerHTML = opts.msg || "";
+    confirmIconEl.textContent = opts.danger ? "!" : "?";
+    confirmIconEl.className = "confirm-icon" + (opts.danger ? " danger" : "");
+    confirmOkBtn.textContent = opts.okText || "确定";
+    confirmOkBtn.className = opts.danger ? "danger" : "";
+    confirmWrap.classList.add("show");
+    setTimeout(()=>{ try{ confirmOkBtn.focus(); }catch(e){} }, 40);
+  });
+}
+function settleConfirm(val){
+  if(!confirmResolver) return;
+  const r = confirmResolver;
+  confirmResolver = null;
+  confirmWrap.classList.remove("show");
+  r(val);
+}
+confirmOkBtn.onclick = ()=> settleConfirm(true);
+confirmCancelBtn.onclick = ()=> settleConfirm(false);
+confirmWrap.addEventListener("click", e=>{ if(e.target === confirmWrap) settleConfirm(false); });
+document.addEventListener("keydown", e=>{
+  if(!confirmWrap.classList.contains("show")) return;
+  if(e.key === "Escape"){ e.preventDefault(); settleConfirm(false); }
+  if(e.key === "Enter"){ e.preventDefault(); settleConfirm(true); }
+});
+
+// ===== 同步进度条（推送/拉取共用） =====
+const barArea = document.getElementById("pushArea");
+const barFill = document.getElementById("pushBarFill");
+const barText = document.getElementById("pushBarText");
+const ghBtns = () => [ghPushBtn, ghPullBtn, ghSaveBtn];
+let barPct = 0, barTimer = null;
+
+function fmtSize(bytes){
+  return bytes >= 1048576 ? (bytes/1048576).toFixed(2) + " MB" : Math.max(1, Math.round(bytes/1024)) + " KB";
+}
+
+function barBegin(msg){
+  clearInterval(barTimer);
+  barPct = 0;
+  barArea.classList.add("show");
+  barFill.className = "push-bar-fill";
+  barFill.style.width = "0%";
+  barText.className = "push-bar-text";
+  barText.textContent = msg || "准备中…";
+  ghBtns().forEach(b => b.disabled = true);
+}
+function barSet(v, label){
+  barPct = Math.max(barPct, Math.min(v, 99.5));
+  barFill.style.width = barPct.toFixed(1) + "%";
+  if(label) barText.textContent = label;
+}
+// 没有真实字节进度时，用缓动逼近目标值，制造"在动"的观感
+function barCreep(to, speed){
+  clearInterval(barTimer);
+  barTimer = setInterval(()=>{
+    if(barPct >= to){ clearInterval(barTimer); return; }
+    barSet(barPct + Math.max(0.4, (to - barPct) * 0.06));
+  }, speed || 80);
+}
+function barEnd(ok, msg){
+  clearInterval(barTimer);
+  barFill.className = "push-bar-fill " + (ok ? "done" : "fail");
+  barFill.style.width = "100%";
+  barText.className = "push-bar-text " + (ok ? "ok" : "err");
+  barText.textContent = msg;
+  ghBtns().forEach(b => b.disabled = false);
+  if(ok) setTimeout(()=>{ if(barText.classList.contains("ok")) barArea.classList.remove("show"); }, 3500);
+}
+
+async function ghPull(){
+  const cfg = readGhForm();
+  if(!cfg.token || !cfg.owner || !cfg.repo){ setGhStatus("请先填全令牌、所有者和仓库名", true); return; }
+
+  barBegin("正在连接 GitHub…");
+  barSet(4);
+  barCreep(40, 90);
+  setGhStatus("正在从 GitHub 拉取…");
+
+  try{
+    // 用 raw 媒体类型拉取，支持 1MB~100MB 的大文件（普通 base64 content 字段在 1MB 以上会返回空）
+    const rawHeaders = Object.assign({}, ghHeaders(cfg), { "Accept": "application/vnd.github.raw" });
+    const res = await fetch(ghUrl(cfg), { headers: rawHeaders });
+
+    if(res.status === 404){ barEnd(false, "远程还没有该文件，可先推送一次"); setGhStatus("远程还没有该文件"); return; }
+
+    const total = Number(res.headers.get("content-length")) || 0;
+    clearInterval(barTimer);
+
+    if(!res.ok){
+      let detail = "";
+      try{ const err = await res.json(); detail = err.message || ""; }catch(e){}
+      barEnd(false, `拉取失败：HTTP ${res.status}${detail ? " · " + detail : ""}`);
+      setGhStatus(`拉取失败：HTTP ${res.status}`, true);
+      return;
+    }
+
+    // 流式读取，边下边走进度
+    let buf = "";
+    if(res.body && res.body.getReader && window.TextDecoder){
+      const reader = res.body.getReader();
+      const dec = new TextDecoder("utf-8");
+      let received = 0;
+      barSet(45, total ? `正在下载 0.00 / ${(total/1048576).toFixed(2)} MB…` : "正在下载…");
+      while(true){
+        const { done, value } = await reader.read();
+        if(done) break;
+        received += value.length;
+        buf += dec.decode(value, { stream:true });
+        if(total){
+          barSet(45 + Math.min(45, received / total * 45), `正在下载 ${(received/1048576).toFixed(2)} / ${(total/1048576).toFixed(2)} MB…`);
+        }else{
+          barSet(45 + Math.min(45, received / 3000000 * 45), `正在下载 ${(received/1048576).toFixed(2)} MB…`);
+        }
+      }
+      buf += dec.decode();
+    }else{
+      barSet(60, "正在下载…");
+      barCreep(85, 120);
+      buf = await res.text();
+    }
+    clearInterval(barTimer);
+
+    barSet(92, "正在解析数据…");
+    let text = buf;
+    // 兜底：若服务端仍返回了 JSON 包装体，则从中取 base64 解码
+    if(!text.trim().startsWith("[")){
+      try{
+        const j = JSON.parse(text);
+        if(j && j.content) text = b64ToUtf8(j.content);
+      }catch(e){ /* 保持原样，交给下面的解析报错 */ }
+    }
+    if(!text || !text.trim()) throw new Error("远程文件为空");
+    const remote = JSON.parse(text);
+    if(!Array.isArray(remote)) throw new Error("格式错误");
+    const valid = remote.filter(it=>it && typeof it === "object" && it.id != null);
+
+    barSet(96, `已下载 ${valid.length} 条，等待确认…`);
+    const okPull = await askConfirm({
+      title: "覆盖本机数据？",
+      msg: `云端共 <b>${valid.length}</b> 条，本机现有 <b>${data.length}</b> 条。\n继续将用云端内容整体替换本机数据，替换后不可撤销。`,
+      okText: "确定覆盖",
+      danger: data.length > 0
+    });
+    if(!okPull){
+      barEnd(false, "已取消拉取");
+      setGhStatus("已取消拉取");
+      return;
+    }
+
+    barSet(98, "正在写入本地存储…");
+    data = valid;
+    persist();
+    renderList();
+    barEnd(true, `拉取成功 · 共 ${valid.length} 条 · ${fmtSize(new Blob([buf]).size)}`);
+    setGhStatus(`拉取成功，共 ${valid.length} 条`);
+  }catch(e){
+    barEnd(false, "拉取失败：" + (e.message || "网络错误"));
+    setGhStatus("拉取失败：" + (e.message || "网络错误"), true);
+  }
+}
+
+// 读取云端文件的元信息：区分"不存在"和"读取失败"，不再静默吞掉错误
+async function ghFileMeta(cfg){
+  const url = `${ghUrl(cfg)}?ref=${encodeURIComponent(cfg.branch || "main")}`;
+  const res = await fetch(url, { headers: ghHeaders(cfg) });
+  if(res.status === 404) return { exists:false, sha:null };
+  if(!res.ok){
+    let msg = "";
+    try{ const j = await res.json(); msg = j.message || ""; }catch(e){}
+    const hint = res.status === 401 ? "令牌无效或已过期"
+               : res.status === 403 ? "权限不足或已触发限流"
+               : res.status === 404 ? "仓库不存在"
+               : "";
+    throw new Error(`HTTP ${res.status}${msg ? " · " + msg : ""}${hint ? "（" + hint + "）" : ""}`);
+  }
+  const j = await res.json();
+  if(Array.isArray(j)) throw new Error("该路径指向的是一个目录，请把路径改成具体文件名");
+  return { exists:true, sha: j.sha || null };
+}
+
+function ghErrHint(status, detail){
+  if(status === 401) return "令牌无效或已过期，请重新生成";
+  if(status === 403) return "权限不足或触发限流，稍后再试";
+  if(status === 404) return "仓库或分支不存在，检查所有者/仓库名/分支";
+  if(status === 409) return "云端文件已被其他设备改动，请先拉取再推送";
+  if(status === 422){
+    if(/sha/i.test(detail)) return "云端已有该文件但没取到 sha，多半是令牌缺少 Contents 读取权限";
+    return "请求内容不合法，检查文件路径与分支";
+  }
+  return "";
+}
+
+async function ghPush(){
+  const cfg = readGhForm();
+  if(!cfg.token || !cfg.owner || !cfg.repo){ setGhStatus("请先填全令牌、所有者和仓库名", true); return false; }
+
+  barBegin("正在读取云端文件信息…");
+  barSet(3);
+  barCreep(25, 70);
+
+  try{
+    const url = ghUrl(cfg);
+
+    // 关键：先确认云端是否已有该文件，并拿到它的 sha；失败就直接报错，不带空 sha 硬提交
+    const meta = await ghFileMeta(cfg);
+    clearInterval(barTimer);
+
+    if(meta.exists && !meta.sha) throw new Error("云端文件存在但没能取到 sha，请检查路径与分支");
+
+    barSet(30, "正在编码数据…");
+    const bodyText = JSON.stringify(data);
+    const payload = {
+      message: meta.exists ? "update prompts" : "create prompts",
+      content: utf8ToB64(bodyText),
+      branch: cfg.branch || "main"
+    };
+    if(meta.exists) payload.sha = meta.sha;
+    const sizeBytes = new Blob([bodyText]).size;
+    const sizeMB = fmtSize(sizeBytes);
+
+    barSet(35, meta.exists ? `正在覆盖上传 ${sizeMB}…` : `正在新建上传 ${sizeMB}…`);
+    barCreep(88, Math.max(55, 2400 / Math.max(1, Math.round(bodyText.length / 500000))));
+
+    const res = await fetch(url, { method:"PUT", headers: ghHeaders(cfg), body: JSON.stringify(payload) });
+    clearInterval(barTimer);
+
+    if(!res.ok){
+      let detail = "";
+      try{ const err = await res.json(); detail = err.message || ""; }catch(e){}
+      const hint = ghErrHint(res.status, detail);
+      barEnd(false, `推送失败：HTTP ${res.status}${detail ? " · " + detail : ""}${hint ? "\n" + hint : ""}`);
+      setGhStatus(`推送失败：HTTP ${res.status}`, true);
+      return false;
+    }
+
+    barEnd(true, `${meta.exists ? "覆盖" : "新建"}成功 · 共 ${data.length} 条 · ${sizeMB}`);
+    setGhStatus("推送成功");
+    return true;
+  }catch(e){
+    clearInterval(barTimer);
+    barEnd(false, "推送失败：" + (e.message || "网络错误"));
+    setGhStatus("推送失败", true);
+    return false;
+  }
+}
+
+ghBtn.onclick = ()=>{ fillGhForm(); ghModalWrap.classList.add("show"); };
+ghCloseBtn.onclick = ()=> ghModalWrap.classList.remove("show");
+ghModalWrap.addEventListener("click", (e)=>{ if(e.target === ghModalWrap) ghModalWrap.classList.remove("show"); });
+ghSaveBtn.onclick = saveGhSettings;
+ghPullBtn.onclick = ghPull;
+ghPushBtn.onclick = ()=> ghPush();
+
+/* ===== 本地导出 / 导入备份 ===== */
+function exportBackup(){
+  if(data.length === 0){ showToast("当前没有可导出的提示词"); return; }
+  const payload = { app:"prompt-manager", version:1, exportedAt:new Date().toISOString(), data };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type:"application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const stamp = new Date().toISOString().slice(0,10);
+  a.href = url;
+  a.download = `prompts-backup-${stamp}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast(`已导出 ${data.length} 条`);
+}
+
+function parseBackup(text){
+  const obj = JSON.parse(text);
+  // 兼容两种格式：纯数组，或 { data:[...] }
+  const arr = Array.isArray(obj) ? obj : (obj && Array.isArray(obj.data) ? obj.data : null);
+  if(!arr) throw new Error("文件格式不正确");
+  return arr.filter(it => it && typeof it === "object" && it.id != null);
+}
+
+function importBackup(file){
+  const reader = new FileReader();
+  reader.onload = async ev=>{
+    try{
+      const arr = parseBackup(ev.target.result);
+      if(arr.length === 0){ showToast("备份文件里没有有效提示词"); return; }
+      const mode = data.length === 0 ? "导入" : "覆盖";
+      const okImport = await askConfirm({
+        title: mode === "覆盖" ? "覆盖本机数据？" : "导入备份",
+        msg: `备份文件共 <b>${arr.length}</b> 条，本机现有 <b>${data.length}</b> 条。\n继续将用备份内容${mode}本机数据。`,
+        okText: mode === "覆盖" ? "确定覆盖" : "确定导入",
+        danger: mode === "覆盖"
+      });
+      if(!okImport) return;
+      data = arr;
+      persist();
+      renderList();
+      showToast(`已导入 ${arr.length} 条`);
+    }catch(e){
+      showToast("导入失败：" + (e.message || "文件无法解析"));
+    }
+  };
+  reader.onerror = ()=> showToast("读取文件失败");
+  reader.readAsText(file);
+}
+
+exportBtn.onclick = exportBackup;
+importBtn.onclick = ()=> importFile.click();
+importFile.onchange = (e)=>{
+  const file = e.target.files && e.target.files[0];
+  if(file) importBackup(file);
+  importFile.value = "";
+};
+
+function renderList(){
+  const kw = searchInput.value.trim().toLowerCase();
+  const filtered = data.filter(item =>
+    !kw ||
+    (item.name || "").toLowerCase().includes(kw) ||
+    (item.content || "").toLowerCase().includes(kw)
+  );
+  countLabel.textContent = `共 ${data.length} 条`;
+  listBox.classList.toggle("batch-mode", batchMode);
+  listBox.innerHTML = "";
+
+  if(filtered.length === 0){
+    const empty = document.createElement("div");
+    empty.className = "empty-tip";
+    empty.textContent = data.length === 0 ? "还没有提示词，点右上角「新增提示词」，或在空白处右键新建" : "没有匹配的提示词";
+    listBox.appendChild(empty);
+    updateBatchInfo(filtered);
+    return;
+  }
+
+  filtered.forEach(item=>{
+    const div = document.createElement("div");
+    div.className = "item" + (selectedIds.has(item.id) ? " checked" : "");
+    div.draggable = !batchMode;
+    const preview = (item.content || "").replace(/\s+/g," ").trim();
+    div.innerHTML = `
+      <label class="item-check"><input type="checkbox" ${selectedIds.has(item.id) ? "checked" : ""}></label>
+      <div class="item-name">${escapeHtml(item.name || "未命名")}</div>
+      <div class="item-preview">${escapeHtml(preview || "（无内容）")}</div>
+      ${item.img ? `<div class="item-thumb"><img src="${item.img}" alt="" onerror="this.parentElement.style.display='none'"></div>` : ""}
+      <div class="item-foot">
+        <span>${item.img ? "带图" : "纯文本"}</span>
+      </div>
+    `;
+
+    const check = div.querySelector(".item-check input");
+    check.onclick = (e)=> e.stopPropagation();
+    check.onchange = ()=>{
+      if(check.checked) selectedIds.add(item.id); else selectedIds.delete(item.id);
+      div.classList.toggle("checked", check.checked);
+      updateBatchInfo(filtered);
+    };
+
+    div.onclick = ()=>{
+      if(batchMode){
+        check.checked = !check.checked;
+        check.onchange();
+      }else{
+        openEdit(item.id);
+      }
+    };
+
+    bindDrag(div, item.id);
+    listBox.appendChild(div);
+  });
+  updateBatchInfo(filtered);
+}
+
+function filteredItems(){
+  const kw = searchInput.value.trim().toLowerCase();
+  return data.filter(item =>
+    !kw ||
+    (item.name || "").toLowerCase().includes(kw) ||
+    (item.content || "").toLowerCase().includes(kw)
+  );
+}
+
+let dragId = null;
+
+function bindDrag(div, id){
+  div.addEventListener("dragstart", (e)=>{
+    dragId = id;
+    div.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+    try{ e.dataTransfer.setData("text/plain", String(id)); }catch(err){}
+  });
+  div.addEventListener("dragend", ()=>{
+    div.classList.remove("dragging");
+    listBox.querySelectorAll(".item").forEach(n=>n.classList.remove("drag-over"));
+    dragId = null;
+  });
+  div.addEventListener("dragover", (e)=>{
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if(dragId !== null && dragId !== id) div.classList.add("drag-over");
+  });
+  div.addEventListener("dragleave", ()=> div.classList.remove("drag-over"));
+  div.addEventListener("drop", (e)=>{
+    e.preventDefault();
+    div.classList.remove("drag-over");
+    if(dragId === null || dragId === id) return;
+    reorder(dragId, id);
+  });
+}
+
+// 把 dragId 对应条目移动到 targetId 之前
+function reorder(dragId, targetId){
+  const from = data.findIndex(it=>it.id === dragId);
+  const to = data.findIndex(it=>it.id === targetId);
+  if(from < 0 || to < 0) return;
+  const [moved] = data.splice(from, 1);
+  data.splice(to, 0, moved);
+  persist();
+  renderList();
+}
+
+function updateBatchInfo(filtered){
+  const list = filtered || filteredItems();
+  batchInfo.textContent = `已选 ${selectedIds.size} 条`;
+  selectAll.checked = list.length > 0 && list.every(it=>selectedIds.has(it.id));
+}
+
+async function copyText(text){
+  if(!text || !text.trim()){ showToast("提示词为空，无可复制内容"); return; }
+  try{
+    await navigator.clipboard.writeText(text);
+    showToast("已复制到剪贴板");
+  }catch(e){
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand("copy"); showToast("已复制到剪贴板"); }
+    catch(err){ showToast("复制失败，请手动全选复制"); }
+    document.body.removeChild(ta);
+  }
+}
+
+function enterBatch(){
+  batchMode = true;
+  selectedIds.clear();
+  selectAllWrap.style.display = "flex";
+  batchInfo.style.display = "inline";
+  batchDelBtn.style.display = "";
+  batchExitBtn.style.display = "";
+  batchBtn.style.display = "none";
+  renderList();
+}
+function exitBatch(){
+  batchMode = false;
+  selectedIds.clear();
+  selectAllWrap.style.display = "none";
+  batchInfo.style.display = "none";
+  batchDelBtn.style.display = "none";
+  batchExitBtn.style.display = "none";
+  batchBtn.style.display = "";
+  renderList();
+}
+
+batchBtn.onclick = ()=> batchMode ? exitBatch() : enterBatch();
+
+selectAll.onchange = ()=>{
+  const list = filteredItems();
+  if(selectAll.checked){ list.forEach(it=>selectedIds.add(it.id)); }
+  else{ list.forEach(it=>selectedIds.delete(it.id)); }
+  renderList();
+};
+
+batchExitBtn.onclick = exitBatch;
+
+batchDelBtn.onclick = async ()=>{
+  if(selectedIds.size === 0){ showToast("请先勾选要删除的提示词"); return; }
+  const okDel = await askConfirm({
+    title: "删除所选提示词？",
+    msg: `将删除 <b>${selectedIds.size}</b> 条提示词，删除后不可撤销。`,
+    okText: "删除",
+    danger: true
+  });
+  if(!okDel) return;
+  data = data.filter(it=>!selectedIds.has(it.id));
+  persist();
+  selectedIds.clear();
+  renderList();
+  showToast("已批量删除");
+};
+
+function openEdit(id){
+  currentId = id;
+  const item = data.find(x=>x.id === id);
+  if(!item) return;
+  nameInput.value = item.name || "";
+  promptText.value = item.content || "";
+  currentImgBase64 = item.img || null;
+  renderPreview();
+  footerMeta.textContent = `编号 #${item.id}`;
+  modalWrap.classList.add("show");
+  miniBar.classList.remove("show");
+}
+
+function closeModal(){
+  modalWrap.classList.remove("show");
+  miniBar.classList.remove("show");
+  currentId = null;
+  currentImgBase64 = null;
+}
+
+function minimizeModal(){
+  modalWrap.classList.remove("show");
+  miniBar.classList.add("show");
+}
+
+miniBar.onclick = ()=>{
+  if(currentId) openEdit(currentId);
+};
+
+function renderPreview(){
+  if(currentImgBase64){
+    imgPreview.innerHTML = `<img src="${currentImgBase64}" alt="参考图" onerror="this.parentElement.innerHTML='<span class=img-tip>图片已损坏</span>'">`;
+  }else{
+    imgPreview.innerHTML = `<span class="img-tip">暂无图片<div class="sub">双击此处添加图片</div></span>`;
+  }
+}
+
+pickImgBtn.onclick = ()=> imgInput.click();
+
+// 双击预览框直接添加/更换图片
+imgPreview.ondblclick = ()=> imgInput.click();
+
+imgInput.onchange = async (e)=>{
+  const file = e.target.files && e.target.files[0];
+  if(!file) return;
+  try{
+    currentImgBase64 = await compressImage(file);
+  }catch(err){
+    currentImgBase64 = null;
+    showToast("图片读取失败，请换一张");
+  }
+  renderPreview();
+  imgInput.value = "";
+};
+
+removeImgBtn.onclick = ()=>{
+  currentImgBase64 = null;
+  renderPreview();
+};
+
+function createPrompt(){
+  const newId = Date.now();
+  data.push({ id:newId, name:"新提示词", content:"", img:null });
+  persist();
+  renderList();
+  openEdit(newId);
+  nameInput.focus();
+  nameInput.select();
+}
+
+addBtn.onclick = createPrompt;
+
+// ===== 空白处右键新建 =====
+const ctxMenu = document.getElementById("ctxMenu");
+function hideCtxMenu(){ ctxMenu.classList.remove("show"); }
+
+document.addEventListener("contextmenu", (e)=>{
+  // 只在真正的空白区域生效：卡片、输入框、按钮、弹窗内部保持系统默认菜单
+  if(batchMode) return;
+  if(e.target.closest(".item, input, textarea, button, .modal-wrap, .confirm-wrap, .ctx-menu, .mini-bar")) return;
+  e.preventDefault();
+  ctxMenu.classList.add("show");
+  ctxMenu.style.left = e.clientX + "px";
+  ctxMenu.style.top = e.clientY + "px";
+  const r = ctxMenu.getBoundingClientRect();
+  if(r.right > window.innerWidth - 8) ctxMenu.style.left = (window.innerWidth - r.width - 8) + "px";
+  if(r.bottom > window.innerHeight - 8) ctxMenu.style.top = (window.innerHeight - r.height - 8) + "px";
+});
+
+ctxMenu.addEventListener("click", (e)=>{
+  const item = e.target.closest(".ctx-item");
+  if(!item) return;
+  const act = item.dataset.act;
+  hideCtxMenu();
+  if(act === "new") createPrompt();
+});
+
+document.addEventListener("click", hideCtxMenu);
+document.addEventListener("scroll", hideCtxMenu, true);
+window.addEventListener("resize", hideCtxMenu);
+window.addEventListener("blur", hideCtxMenu);
+document.addEventListener("keydown", (e)=>{
+  if(e.key === "Escape") hideCtxMenu();
+});
+
+// 保存：写入本地后自动关闭弹窗，返回列表
+saveBtn.onclick = ()=>{
+  const item = data.find(x=>x.id === currentId);
+  if(!item) return;
+  item.name = nameInput.value.trim() || "未命名";
+  item.content = promptText.value;
+  item.img = currentImgBase64;
+  persist();
+  renderList();
+  closeModal();
+  showToast("已保存");
+};
+
+// 复制当前窗口里的提示词文本（复制编辑器内最新内容，未保存也能复制）
+copyBtn.onclick = ()=> copyText(promptText.value);
+
+delBtn.onclick = async ()=>{
+  const okDelOne = await askConfirm({
+    title: "删除这条提示词？",
+    msg: "删除后不可撤销，提示词内容和图片都会一并移除。",
+    okText: "删除",
+    danger: true
+  });
+  if(!okDelOne) return;
+  data = data.filter(x=>x.id !== currentId);
+  persist();
+  renderList();
+  closeModal();
+  showToast("已删除");
+};
+
+closeBtn.onclick = closeModal;
+minBtn.onclick = minimizeModal;
+
+// 点击遮罩空白处关闭
+modalWrap.addEventListener("click", (e)=>{
+  if(e.target === modalWrap) closeModal();
+});
+
+// Esc 关闭 / 最小化
+document.addEventListener("keydown", (e)=>{
+  if(e.key === "Escape" && modalWrap.classList.contains("show")) closeModal();
+});
+
+searchInput.oninput = renderList;
+
+renderList();
+</script>
+</body>
+</html>
